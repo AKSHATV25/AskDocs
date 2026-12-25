@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AskDocs</title>
+<style>
+  body{font:16px/1.55 system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;color:#1c2733;background:#fff}
+  h1{margin:0 0 4px;font-size:28px} p.sub{margin:0 0 28px;color:#566573}
+  form{display:flex;gap:8px;margin:0 0 12px}
+  input{flex:1;min-width:0;font:inherit;padding:10px;border:1px solid #aab4be;border-radius:6px}
+  button{font:inherit;padding:10px 18px;border:0;border-radius:6px;background:#1f3a5f;color:#fff;cursor:pointer}
+  button:disabled{opacity:.5} #status{min-height:24px;color:#566573}
+  #answer{font-size:19px;margin:20px 0} details{border-top:1px solid #d9dfe5;padding:10px 0}
+  summary{cursor:pointer} details p{color:#3d4a57;margin:8px 0 0}
+</style>
+<h1>AskDocs</h1>
+<p class="sub">Upload a document, ask a question, and see the page the answer came from.</p>
+<form id="up"><input type="file" id="file" aria-label="Document" accept=".pdf,.txt,.md" required><button>Upload</button></form>
+<form id="ask"><input id="q" aria-label="Question" placeholder="Ask about your document" minlength="3" maxlength="500" required><button>Ask</button></form>
+<div id="status" role="status"></div><div id="answer"></div><div id="sources"></div>
+<script>
+const $ = id => document.getElementById(id);
+async function send(form, url, options, busy) {
+  const button = form.querySelector("button");
+  button.disabled = true; $("status").textContent = busy;
+  try {
+    const r = await fetch(url, options), body = await r.json();
+    if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Please check your input");
+    $("status").textContent = ""; return body;
+  } catch (e) { $("status").textContent = e.message; }
+  finally { button.disabled = false; }
+}
+$("up").onsubmit = async e => {
+  e.preventDefault();
+  const data = new FormData(); data.append("file", $("file").files[0]);
+  const r = await send(e.target, "/upload", {method: "POST", body: data}, "Reading the document…");
+  if (r) $("status").textContent = `${r.file} added: ${r.chunks_added} passages`;
+};
+$("ask").onsubmit = async e => {
+  e.preventDefault(); $("answer").textContent = ""; $("sources").replaceChildren();
+  const r = await send(e.target, "/ask", {method: "POST", headers: {"Content-Type": "application/json"},
+                       body: JSON.stringify({question: $("q").value})}, "Searching…");
+  if (!r) return;
+  $("answer").textContent = r.answer;
+  for (const s of r.sources) {
+    const d = document.createElement("details"), h = document.createElement("summary"), p = document.createElement("p");
+    h.textContent = `[${s.n}] ${s.file}, page ${s.page}`; p.textContent = s.text;
+    d.append(h, p); $("sources").append(d);
+  }
+};
+</script>
+</html>

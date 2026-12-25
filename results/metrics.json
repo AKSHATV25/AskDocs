@@ -1,0 +1,38 @@
+{
+  "test_set": {
+    "name": "SQuAD 2.0 dev",
+    "paragraphs": 1204,
+    "answerable_questions": 5928
+  },
+  "training": {
+    "questions": 12500,
+    "question_paragraph_pairs": 344430
+  },
+  "retrieval": {
+    "bm25": {
+      "hit@1": 0.8021,
+      "hit@3": 0.9151,
+      "hit@5": 0.9399,
+      "mrr@10": 0.8624
+    },
+    "lsa": {
+      "hit@1": 0.6164,
+      "hit@3": 0.8028,
+      "hit@5": 0.8583,
+      "mrr@10": 0.7208
+    },
+    "hybrid + reranker": {
+      "hit@1": 0.8337,
+      "hit@3": 0.9322,
+      "hit@5": 0.9499,
+      "mrr@10": 0.8857
+    }
+  },
+  "answer_in_candidates": 0.9835,
+  "refusal": {
+    "threshold": 0.2988,
+    "on_topic_accepted": 0.9459,
+    "off_topic_refused": 0.6056
+  },
+  "search_ms_per_question": 9.0
+}
