@@ -2,6 +2,10 @@
 
 Upload a PDF, ask a question, and get an answer with the page it came from. If the documents don't seem to contain the answer, AskDocs says so.
 
+![AskDocs answering four questions about a sample handbook with page citations, then refusing one the handbook does not cover](docs/demo.gif)
+
+The demo is sped up 1.5x and uses a made-up handbook. [Full-speed video](docs/demo.mp4).
+
 ## How it works
 
 1. **Read and chunk:** text is split into 120-word passages with a 30-word overlap. Each passage keeps its page number.
