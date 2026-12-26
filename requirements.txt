@@ -5,9 +5,11 @@ httpx
 pypdf
 numpy
 scipy
-scikit-learn
+scikit-learn==1.9.1  # same version as the saved reranker
 joblib
 snowballstemmer
+sentence-transformers
+faiss-cpu
 # tests
 pytest
 reportlab

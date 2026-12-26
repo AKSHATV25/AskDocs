@@ -9,6 +9,7 @@ from pypdf.errors import PyPdfError
 
 from askdocs.answer import answer_question
 from askdocs.documents import chunk_document
+from askdocs.embeddings import Encoder
 from askdocs.retrieval import HybridIndex
 
 ROOT = Path(__file__).parent
@@ -16,6 +17,8 @@ MAX_BYTES = 10 * 1024 * 1024
 
 app = FastAPI(title="AskDocs")
 reranker = joblib.load(ROOT / "models" / "reranker.joblib")
+# A reranker trained without embeddings has no "encoder" entry and still works.
+encoder = Encoder(reranker["encoder"]) if reranker.get("encoder") else None
 state = {"chunks": [], "index": None}   # in memory: one user, cleared on restart
 
 
@@ -41,11 +44,12 @@ def upload(file: UploadFile):
         if not new:
             raise ValueError("No readable text found. Scanned PDFs need OCR first.")
         chunks = [c for c in state["chunks"] if c.source != name] + new
-        index = HybridIndex([c.text for c in chunks])
+        index = HybridIndex([c.text for c in chunks], encoder)
     except (PyPdfError, ValueError) as e:
         raise HTTPException(422, f"Could not read this file: {e}")
     state.update(chunks=chunks, index=index)
-    return {"file": name, "chunks_added": len(new), "chunks_total": len(chunks)}
+    return {"file": name, "chunks_added": len(new), "chunks_total": len(chunks),
+            "search": "keywords + embeddings" if encoder else "keywords only"}
 
 
 @app.post("/ask")

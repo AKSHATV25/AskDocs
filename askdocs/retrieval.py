@@ -1,4 +1,5 @@
-"""Two-stage retrieval: BM25 + LSA find candidates, a trained model reranks them."""
+"""Two-stage retrieval: BM25, LSA and (optionally) embeddings find candidates,
+a trained model reranks them."""
 import re
 
 import numpy as np
@@ -9,6 +10,8 @@ from sklearn.feature_extraction.text import (ENGLISH_STOP_WORDS, CountVectorizer
                                              TfidfTransformer, TfidfVectorizer)
 from sklearn.preprocessing import normalize
 
+from .embeddings import VectorIndex
+
 _stemmer = snowballstemmer.stemmer("english")
 _cache: dict[str, str] = {}
 
@@ -16,6 +19,7 @@ FEATURES = ["bm25", "bm25_vs_best", "lsa", "lsa_vs_best", "coverage",
             "rarest_term_found", "bigram_overlap", "log_length",
             "sentence_coverage", "sentence_coverage_top2", "sentence_vs_best",
             "sentence_answer_type", "chunk_answer_type", "char_ngram_sim"]
+EMBEDDING_FEATURES = ["embedding", "embedding_vs_best"]   # added when an encoder is used
 
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
 ANSWER_TYPES = [  # what the answer should look like, guessed from the question
@@ -51,7 +55,7 @@ def tokenize(text: str) -> list[str]:
 
 
 class HybridIndex:
-    def __init__(self, texts: list[str], k1: float = 1.5, b: float = 0.75, dims: int = 200):
+    def __init__(self, texts: list[str], encoder=None, k1: float = 1.5, b: float = 0.75, dims: int = 200):
         if not texts:
             raise ValueError("Cannot index an empty document")
         self.texts = texts
@@ -77,6 +81,9 @@ class HybridIndex:
         self.svd = TruncatedSVD(k, random_state=0).fit(x) if k >= 2 else None
         self.dense = normalize(self.svd.transform(x)) if self.svd else None
 
+        # Embeddings: matches meaning, even with no word in common.
+        self.vectors = VectorIndex(texts, encoder) if encoder else None
+
         # Used only by the reranker.
         self.bigrams = [set(zip(t, t[1:])) for t in map(tokenize, texts)]
         self.sentences = [split_sentences(t) for t in texts]
@@ -94,23 +101,35 @@ class HybridIndex:
         return np.array([sum(w for t, w in weights.items() if t in s) / total
                          for s in self.sentence_terms[chunk]])
 
+    def shares_a_word(self, question: str) -> bool:
+        return any(t in self.vec.vocabulary_ for t in tokenize(question))
+
+    def best_sentence(self, question: str, chunk: int) -> str:
+        scores = self.sentence_scores(question, chunk)
+        if scores.max() <= 0 and self.vectors:      # no shared word: compare meaning instead
+            encode = self.vectors.encoder
+            scores = encode(self.sentences[chunk]) @ encode([question])[0]
+        return self.sentences[chunk][int(scores.argmax())]
+
     def score_all(self, questions: list[str]):
+        """Question term matrix, then one (question x chunk) score matrix per retriever:
+        BM25, LSA and, with an encoder, embeddings."""
         q = self.vec.transform(questions).astype(np.float64).tocsr()
         q.data[:] = 1.0
         bm25 = (q @ self.bm25_matrix.T).toarray()
         if self.svd is None:
-            return q, bm25, np.zeros_like(bm25)
-        dense_q = normalize(self.svd.transform(self.tfidf.transform(q)))
-        return q, bm25, dense_q @ self.dense.T
+            lsa = np.zeros_like(bm25)
+        else:
+            lsa = normalize(self.svd.transform(self.tfidf.transform(q))) @ self.dense.T
+        return q, [bm25, lsa] + ([self.vectors.scores(questions)] if self.vectors else [])
 
-    def candidates(self, bm25_row, lsa_row, depth: int = 20) -> np.ndarray:
+    def candidates(self, rows, depth: int = 20) -> np.ndarray:
         """Union of the best `depth` chunks from each retriever."""
-        a = np.argsort(-bm25_row, kind="stable")[:depth]
-        b = np.argsort(-lsa_row, kind="stable")[:depth]
-        return np.unique(np.concatenate([a, b]))
+        return np.unique(np.concatenate([np.argsort(-r, kind="stable")[:depth] for r in rows]))
 
-    def features(self, question: str, q_row, bm25_row, lsa_row, cand) -> np.ndarray:
-        """One row of FEATURES per candidate chunk."""
+    def features(self, question: str, q_row, rows, cand) -> np.ndarray:
+        """One row of FEATURES (+ EMBEDDING_FEATURES) per candidate chunk."""
+        bm25_row, lsa_row = rows[:2]
         q_tokens = tokenize(question)
         terms = q_row.indices
         # A word that appears in no chunk still counts against coverage.
@@ -136,20 +155,22 @@ class HybridIndex:
                 sent[i, 2] = bool(looks_like.search(self.sentences[c][best[0]]))
                 sent[i, 3] = bool(looks_like.search(self.texts[c]))
         char = (self.char_matrix[cand] @ self.char_vec.transform([question]).T).toarray().ravel()
+        extra = [col for r in rows[2:] for col in (r[cand], r[cand] - r.max())]
         return np.column_stack([bm, bm / max(bm25_row.max(), 1e-9), ls, ls - lsa_row.max(),
                                 coverage, rarest, bigram, np.log1p(self.length[cand]),
                                 sent[:, 0], sent[:, 1], sent[:, 0] - sent[:, 0].max(),
-                                sent[:, 2], sent[:, 3], char])
+                                sent[:, 2], sent[:, 3], char, *extra])
 
     def search(self, question: str, model=None, k: int = 4) -> list[tuple[int, float]]:
         """Return (chunk number, score). With a model the score is a probability."""
-        q, bm25, lsa = self.score_all([question])
-        if bm25[0].max() <= 0:      # no word of the question is in the documents
+        q, scores = self.score_all([question])
+        rows = [m[0] for m in scores]
+        if rows[0].max() <= 0 and not self.vectors:   # no word of the question is in the documents
             return []
-        cand = self.candidates(bm25[0], lsa[0])
+        cand = self.candidates(rows)
         if model is None:
-            scores = bm25[0][cand]
+            p = rows[-1][cand] if self.vectors else rows[0][cand]
         else:
-            scores = model.predict_proba(self.features(question, q[0], bm25[0], lsa[0], cand))[:, 1]
-        order = np.argsort(-scores, kind="stable")[:k]
-        return [(int(cand[i]), float(scores[i])) for i in order]
+            p = model.predict_proba(self.features(question, q[0], rows, cand))[:, 1]
+        order = np.argsort(-p, kind="stable")[:k]
+        return [(int(cand[i]), float(p[i])) for i in order]

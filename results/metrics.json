@@ -4,35 +4,88 @@
     "paragraphs": 1204,
     "answerable_questions": 5928
   },
-  "training": {
-    "questions": 12500,
-    "question_paragraph_pairs": 344430
-  },
-  "retrieval": {
-    "bm25": {
-      "hit@1": 0.8021,
-      "hit@3": 0.9151,
-      "hit@5": 0.9399,
-      "mrr@10": 0.8624
+  "training_questions": 12500,
+  "embedding_model": "sentence-transformers/msmarco-MiniLM-L6-cos-v5",
+  "before": {
+    "retrieval": {
+      "bm25": {
+        "hit@1": 0.8021,
+        "hit@3": 0.9151,
+        "hit@5": 0.9399,
+        "mrr@10": 0.8624
+      },
+      "lsa": {
+        "hit@1": 0.6164,
+        "hit@3": 0.8028,
+        "hit@5": 0.8583,
+        "mrr@10": 0.7208
+      },
+      "reranked": {
+        "hit@1": 0.8354,
+        "hit@3": 0.9307,
+        "hit@5": 0.9512,
+        "mrr@10": 0.8863
+      }
     },
-    "lsa": {
-      "hit@1": 0.6164,
-      "hit@3": 0.8028,
-      "hit@5": 0.8583,
-      "mrr@10": 0.7208
+    "answer_in_candidates": 0.9835,
+    "refusal": {
+      "threshold": 0.3028,
+      "on_topic_accepted": 0.9443,
+      "off_topic_refused": 0.5972
     },
-    "hybrid + reranker": {
-      "hit@1": 0.8337,
-      "hit@3": 0.9322,
-      "hit@5": 0.9499,
-      "mrr@10": 0.8857
+    "search_ms_per_question": 15.6,
+    "reworded_questions": {
+      "count": 515,
+      "hit@1": 0.3515,
+      "hit@3": 0.5359,
+      "hit@5": 0.633,
+      "mrr@10": 0.465
     }
   },
-  "answer_in_candidates": 0.9835,
-  "refusal": {
-    "threshold": 0.2988,
-    "on_topic_accepted": 0.9459,
-    "off_topic_refused": 0.6056
+  "after": {
+    "retrieval": {
+      "bm25": {
+        "hit@1": 0.8021,
+        "hit@3": 0.9151,
+        "hit@5": 0.9399,
+        "mrr@10": 0.8624
+      },
+      "lsa": {
+        "hit@1": 0.6164,
+        "hit@3": 0.8028,
+        "hit@5": 0.8583,
+        "mrr@10": 0.7208
+      },
+      "embeddings": {
+        "hit@1": 0.5418,
+        "hit@3": 0.7139,
+        "hit@5": 0.7761,
+        "mrr@10": 0.6431
+      },
+      "reranked": {
+        "hit@1": 0.8517,
+        "hit@3": 0.9437,
+        "hit@5": 0.9615,
+        "mrr@10": 0.9002
+      }
+    },
+    "answer_in_candidates": 0.9929,
+    "refusal": {
+      "threshold": 0.326,
+      "on_topic_accepted": 0.9416,
+      "off_topic_refused": 0.6212
+    },
+    "search_ms_per_question": 32.0,
+    "reworded_questions": {
+      "count": 515,
+      "hit@1": 0.4175,
+      "hit@3": 0.5942,
+      "hit@5": 0.6913,
+      "mrr@10": 0.5304
+    }
   },
-  "search_ms_per_question": 9.0
+  "paired": {
+    "fixed": 193,
+    "broken": 96
+  }
 }
